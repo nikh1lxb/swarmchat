@@ -25,6 +25,13 @@ import zipfile
 CHUNK = 1 << 20
 MAX_ENTRIES = 100_000  # files and folders in one folder attachment
 SPARE = 64 << 20  # bytes of disk an unpacked folder or a download must leave free
+DOWNLOADS = "swarmchat-downloads"  # where a download goes unless told otherwise: apart from the caller's own files
+# What coding agents, editors, git and direnv read by themselves as instructions, settings or commands. The common
+# ones, not all there are: a file from someone else is still to be read with care.
+CONFIG_NAMES = frozenset((
+    "agents.md", "agents.override.md", "claude.md", "claude.local.md", "copilot-instructions.md", "gemini.md",
+    ".claude", ".codex", ".cursor", ".gemini", ".clinerules", ".cursorrules", ".windsurfrules", ".mcp.json",
+    ".envrc", ".git", ".idea", ".vscode"))
 MIME = re.compile(r"[A-Za-z0-9][\w!#$&^.+-]*/[A-Za-z0-9][\w!#$&^.+-]*", re.ASCII)
 
 
@@ -39,6 +46,15 @@ def safe_name(name: str) -> str:
     name = os.path.basename(str(name).replace("\\", "/")).strip()
     name = "".join(c for c in name if c.isprintable())[:200]
     return name if name not in ("", ".", "..") else "file"
+
+
+def config_name(path: str) -> str | None:
+    """The first part of a path that is one of CONFIG_NAMES, or None. Compared as the least strict systems do: macOS and
+    Windows ignore case, and Windows also ignores dots and spaces at the end and whatever follows a colon."""
+    for part in path.replace("\\", "/").split("/"):
+        if part.split(":")[0].rstrip(" .").casefold() in CONFIG_NAMES:
+            return part
+    return None
 
 
 class Blobs:
@@ -203,10 +219,10 @@ def pack(folder: str) -> str:
     return tmp
 
 
-def unpack(zip_path: str, dest: str):
+def unpack(zip_path: str, dest: str, allow_config: bool = False):
     """Unzips into dest, refusing absolute paths, '..' and anything else that would land outside it, and a folder of
-    more entries or bytes than the limits above. The sizes it declares are the most each entry can write: zipfile
-    stops there."""
+    more entries or bytes than the limits above. Unless allow_config is set, refuses CONFIG_NAMES at any depth too. The
+    sizes it declares are the most each entry can write: zipfile stops there."""
     base = os.path.realpath(dest)
     with zipfile.ZipFile(zip_path) as z:
         infos = z.infolist()
@@ -229,4 +245,7 @@ def unpack(zip_path: str, dest: str):
             if info.filename.startswith(("/", "\\")) or ".." in parts or ":" in parts[0] or \
                     (target != base and not target.startswith(base + os.sep)):
                 raise ValueError(f"the folder holds an unsafe path: {info.filename}")
+            if not allow_config and config_name(info.filename):
+                raise ValueError(f"the folder holds {info.filename}, which agents or tools may act on by themselves. "
+                                 "If you trust its sender, add --allow-config")
         z.extractall(base)
