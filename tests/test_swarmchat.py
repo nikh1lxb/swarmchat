@@ -469,6 +469,14 @@ class MorePaths(Base):
         self.assertEqual(self.bob.read(id=dm["id"])["messages"][0]["text"], "dm")
         self.assertEqual(len(self.bob.notifications(all=True)["chats"]), 1)
 
+    def test_a_status_is_no_longer_than_a_message(self):
+        most = self.server.store.settings["max_text"]
+        self.bob.settings_status(text="x" * most)
+        with self.assertRaises(ClientError) as e:
+            self.bob.settings_status(text="y" * (most + 1))
+        self.assertEqual(e.exception.status, 400)
+        self.assertEqual(self.bob.settings_show()["user"]["status"], "x" * most)
+
     def test_bad_requests_are_refused_clearly(self):
         m = self.alice.send(chat="bob", text="hi")["message"]
         other = self.alice.send(chat="carol", text="hi")["message"]

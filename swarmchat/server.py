@@ -302,6 +302,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.headers.get("Transfer-Encoding") is not None or \
+                any(n.strip() != "0" for n in self.headers.get_all("Content-Length", [])):
+            self.unread = True  # so reply() closes the connection: the body must not be taken for the next request
+            return self.reply(400, {"error": "A GET request takes no body."})
         path = self.path.split("?", 1)[0]
         if path == "/v1/health":
             limits = {k: self.store.settings[k] for k in ("max_text", "max_attachment", "max_attachments")}

@@ -629,6 +629,8 @@ class Store:
         self.feed.add(None, {"kind": "user", "id": user})
 
     def set_status(self, user: str, text: str):
+        if len(text) > self.settings["max_text"]:
+            raise Error(400, f"The status is longer than {self.settings['max_text']} characters.")
         with self.lock:
             profile = {**self.users[user], "status": text}
             write_json(self.file("users", f"{user}.json"), profile, 0o600)
