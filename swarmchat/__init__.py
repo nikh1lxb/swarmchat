@@ -8,4 +8,4 @@ CONFIG_DIR = os.environ.get(f"{ENV}_CONFIG_DIR") or os.path.join(
 # The server's folder when --data is not given, so serve, admin and view find the same one from any directory.
 DATA_DIR = os.environ.get(f"{ENV}_DATA_DIR") or os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), NAME)
-__version__ = "0.1.0"
+__version__ = "0.2.0rc1"
