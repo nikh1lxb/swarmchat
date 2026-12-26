@@ -11,6 +11,7 @@ on the caller's side: --where filters, and waits longer than the server holds on
 from __future__ import annotations
 
 import ast
+import contextlib
 import http.client
 import json
 import math
@@ -164,6 +165,28 @@ def sorter(expr: str | None):
             raise ClientError(400, f"--sort cannot order these values: {e}") from None
 
     return order
+
+
+def put_in_place(new: str, target: str):
+    """Moves a finished download to target. A file or folder already there goes only once the new one is in place, and
+    is put back if that fails."""
+    if not os.path.isdir(target) and not (os.path.isdir(new) and os.path.lexists(target)):
+        return os.replace(new, target)  # nothing there, or a file for a file, which one step replaces
+    # Not named .part or .unpack: those are cleared as leftovers, and this holds the only copy of what was there.
+    aside = tempfile.mkdtemp(dir=os.path.dirname(target) or ".", prefix=".swarmchat-", suffix=".old")
+    old = os.path.join(aside, os.path.basename(target))
+    try:
+        os.replace(target, old)
+        try:
+            os.replace(new, target)
+        except BaseException:
+            os.replace(old, target)
+            raise
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.rmdir(aside)  # fails, and so keeps the old copy, if that could not be put back
+        raise
+    shutil.rmtree(aside)
 
 
 class Client:
@@ -368,21 +391,19 @@ class Client:
                             raise ClientError(0, "The download ended before all its bytes arrived.")
                         f.write(chunk)
                         left -= len(chunk)
-                if os.path.lexists(target):  # force
-                    shutil.rmtree(target) if os.path.isdir(target) and not os.path.islink(target) else os.unlink(target)
                 if info.get("folder"):
                     # Unpacked out of sight, then put in place whole: a folder that fails part way leaves nothing.
                     staging = tempfile.mkdtemp(dir=to, prefix=".swarmchat-", suffix=".unpack")
                     try:
                         unpack(tmp, staging)
-                        os.replace(staging, target)
+                        put_in_place(staging, target)
                     except (ValueError, OSError, zipfile.BadZipFile, NotImplementedError, RuntimeError) as e:
                         raise ClientError(400, f"Not unpacked: {e}") from None
                     finally:
                         if os.path.exists(staging):
                             shutil.rmtree(staging)
                 else:
-                    os.replace(tmp, target)
+                    put_in_place(tmp, target)
             finally:
                 if os.path.exists(tmp):
                     os.unlink(tmp)

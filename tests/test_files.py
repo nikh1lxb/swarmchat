@@ -195,6 +195,60 @@ class Attachments(Base):
         with open(target, "rb") as f:
             self.assertEqual(f.read(), self.files["run.sh"])
 
+    def test_force_keeps_what_is_there_until_the_new_one_is_in_place(self):
+        inbox = os.path.join(self.work, "inbox")
+        os.makedirs(os.path.join(inbox, "project"))
+        with open(os.path.join(inbox, "project", "mine.txt"), "w") as f:
+            f.write("mine")
+        before = tree(inbox)
+        broken = b"not a zip"
+        m = self.raw_send(json.dumps({"chat": "bob", "files": [{"name": "project", "size": len(broken),
+                                                                "folder": True}]}), broken)
+        with self.assertRaises(ClientError) as e:
+            self.bob.download(m["attachments"][0]["id"], to=inbox, force=True)
+        self.assertIn("Not unpacked", str(e.exception))
+        self.assertEqual(tree(inbox), before)
+
+        att = self.alice.send(chat="bob", attach=[self.path("project")])["message"]["attachments"][0]["id"]
+        replace = os.replace
+
+        def fail_for_the_new_folder(source, target):
+            if source.endswith(".unpack"):
+                raise PermissionError("the folder is in use")
+            replace(source, target)
+
+        with patch("swarmchat.client.os.replace", fail_for_the_new_folder), self.assertRaises(ClientError):
+            self.bob.download(att, to=inbox, force=True)
+        self.assertEqual(tree(inbox), before)  # moved aside, then put back
+
+        self.bob.download(att, to=inbox, force=True)
+        self.assertEqual(os.listdir(inbox), ["project"])
+        self.assertEqual(tree(os.path.join(inbox, "project")), tree(self.path("project")))
+
+    def test_force_replaces_a_file_with_a_folder_a_folder_with_a_file_and_only_the_link_itself(self):
+        folder = self.alice.send(chat="bob", attach=[self.path("project")])["message"]["attachments"][0]["id"]
+        m = self.raw_send(json.dumps({"chat": "bob", "files": [{"name": "project", "size": 4}]}), b"file")
+        file, inbox = m["attachments"][0]["id"], os.path.join(self.work, "inbox")
+        target, elsewhere = os.path.join(inbox, "project"), os.path.join(self.work, "elsewhere")
+        os.makedirs(elsewhere)
+        with open(os.path.join(elsewhere, "mine.txt"), "w") as f:
+            f.write("mine")
+        kept = tree(elsewhere)
+
+        def link():
+            shutil.rmtree(target) if os.path.isdir(target) else os.unlink(target)
+            os.symlink(elsewhere, target)
+
+        for att, is_folder in ((file, False), (folder, True), (file, False)):
+            self.bob.download(att, to=inbox, force=True)
+            self.assertEqual((os.path.isdir(target), os.listdir(inbox)), (is_folder, ["project"]))
+        for att, is_folder in ((folder, True), (file, False)):
+            link()
+            self.bob.download(att, to=inbox, force=True)
+            self.assertFalse(os.path.islink(target))
+            self.assertEqual((os.path.isdir(target), os.listdir(inbox)), (is_folder, ["project"]))
+            self.assertEqual(tree(elsewhere), kept)
+
     def test_leftovers_from_a_crash_are_cleared_at_start(self):
         self.alice.send(chat="bob", attach=[self.path("run.sh")])
         self.server.stop()
