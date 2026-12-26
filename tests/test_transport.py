@@ -16,7 +16,7 @@ from unittest.mock import patch
 from test_swarmchat import Base, Server
 from swarmchat import api, config
 from swarmchat.client import ClientError
-from swarmchat.server import Handler, make_server
+from swarmchat.server import Handler, in_the_clear, make_server
 
 
 class TransportSafety(Base):
@@ -122,6 +122,15 @@ class TransportSafety(Base):
             self.assertEqual(caught.exception.status, 413)
         self.assertEqual(self.alice.whoami()["user"]["id"], "alice")
 
+
+
+class Startup(unittest.TestCase):
+    def test_a_server_others_can_reach_without_tls_is_told_apart(self):
+        for host in ("0.0.0.0", "::", "", "192.168.1.5", "chat.example.com"):
+            self.assertTrue(in_the_clear({"host": host, "tls_cert": None}), host)
+            self.assertFalse(in_the_clear({"host": host, "tls_cert": "cert.pem"}), host)
+        for host in ("127.0.0.1", "127.0.0.2", "::1", "localhost"):
+            self.assertFalse(in_the_clear({"host": host, "tls_cert": None}), host)
 
 
 class RequestLimits(unittest.TestCase):

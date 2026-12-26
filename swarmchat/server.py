@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import gzip
 import io
+import ipaddress
 import json
 import os
 import re
@@ -517,6 +518,15 @@ def save_read_positions(store: Store, stopped: threading.Event):
             print(f"Could not save read positions; will retry: {exc}", file=sys.stderr, flush=True)
 
 
+def in_the_clear(settings: dict) -> bool:
+    """Whether other machines can reach this server without TLS, so tokens and messages cross the network unencrypted."""
+    try:
+        local = ipaddress.ip_address(settings["host"]).is_loopback
+    except ValueError:  # a name, or "" for every address
+        local = settings["host"] == "localhost"
+    return not local and not settings["tls_cert"]
+
+
 def serve(settings: dict):
     httpd, store = make_server(settings)
     stopped = threading.Event()
@@ -537,6 +547,9 @@ def serve(settings: dict):
     print(f"The admin token is in {os.path.join(settings['data'], 'admin.token')}", flush=True)
     print(f"To watch everything: {NAME} view" + ("" if settings["data"] == DATA_DIR else f" --data {settings['data']}"),
           flush=True)
+    if in_the_clear(settings):
+        print("Warning: other machines can reach this server, and without --tls-cert and --tls-key their tokens and "
+              "messages cross the network unencrypted.", file=sys.stderr, flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

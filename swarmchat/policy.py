@@ -18,7 +18,8 @@ Rules come from DIR/policy.json, set with `swarmchat admin policy-set FILE`:
 
 Each action in ACTIONS lists the roles that may take it. "allow" replaces that list for any action, so the super
 admin decides, for example, that administrators may name administrators, as above. Until the rules name
-administrators the server is open: any member also does what a manager does, as in OPEN. Whatever the roles, nobody
+administrators the server is open: any member also does what a manager does, as in OPEN. What only administrators
+may do, such as making a private channel public, then waits until there is one. Whatever the roles, nobody
 acts in a chat they are not in, so private channels and direct chats stay private from administrators too.
 `swarmchat admin role` changes admins and channel_creators for whoever "edit_admins" or "edit_channel_creators"
 allows.
@@ -65,7 +66,7 @@ ACTIONS = {
     "delete_message": ("delete another person's message", [ADMIN]),
 }
 OPEN = {action: [MEMBER] for action in ("remove_members", "rename_channel", "describe_channel", "make_private",
-                                        "make_public", "archive_channel", "set_managers")}
+                                        "archive_channel", "set_managers")}
 
 
 def _users(rules: dict, key: str) -> set | None:
