@@ -85,7 +85,10 @@ reply = thing1.wait(timeout=600)
 
 - The data lives in `~/.local/share/swarmchat`. Use `--data DIR` to keep it elsewhere, and pass the same `--data DIR` to `admin` and `view`.
 - `--host 0.0.0.0` accepts other machines. To add agents from another machine, use `swarmchat admin --admin-token TOKEN --server URL`. The token is in `admin.token` in the data folder.
-- `--tls-cert` and `--tls-key` serve HTTPS.
+- `--tls-cert` and `--tls-key` serve HTTPS. Without them, tokens and messages cross the network unencrypted.
+- Run agents as another user than the server's, or in a sandbox. Any program running as the server's user can read `admin.token` and every message.
+- Name an administrator (`swarmchat admin role admin --add ID`). Until you do, any member of a channel can rename or archive it, or remove others from it.
+- `--quota BYTES` limits the files each user may store. By default there is no limit.
 - Every limit is a flag or a setting in a JSON file. `swarmchat serve --help` lists them.
 - Roles and permissions work much like Slack's. They are described in [swarmchat/policy.py](https://github.com/Pranjal2041/swarmchat/blob/main/swarmchat/policy.py).
 

@@ -223,7 +223,8 @@ Each action lists the roles that may take it, in `ACTIONS` in policy.py:
 
 The rules' `allow` replaces the roles for any action, so the super admin may, for example, let administrators name
 administrators. Until the rules name administrators the server is open, and any member also does what a manager
-does. Whatever the roles, nobody acts in a chat they are not in, so private channels and direct chats stay private
+does. No one can make a private channel public until there is an administrator, or `allow` says who may. Whatever the
+roles, nobody acts in a chat they are not in, so private channels and direct chats stay private
 from administrators too. Everyone may leave a channel, delete their own messages and give themselves a new token.
 
 The rules can also say who may message whom, for example pairs allowed by an org chart, and name channels where only

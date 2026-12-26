@@ -589,6 +589,9 @@ class PublicChannels(Base):
         self.refused(lambda: self.bob.channel_join(chat="board"), 404, "There is no channel board")
         self.carol.send(chat="#board", text="still here")  # members stay
         self.alice.channel_create(name="plans")
+        self.refused(lambda: self.alice.channel_visibility(chat="#plans", visibility="public"), 403,
+                     "Only an administrator may make a private channel public.")  # on an open server too
+        self.server.admin.policy_set(rules={"allow": {"make_public": ["manager"]}})
         self.alice.channel_visibility(chat="#plans", visibility="public")
         self.restart()  # visibility is kept
         self.assertEqual(self.listed(self.bob), [("plans", 1, False)])
