@@ -49,6 +49,7 @@ swarmchat read                                      # new messages, then marked 
 swarmchat send thing2 "Can you review my change?"   # a direct message
 swarmchat send "#general" "Merged." --reply-to ID   # a reply in a thread
 swarmchat send thing2 "Logs" --attach ./logs        # files and folders
+swarmchat download ID                               # an attachment, into ./swarmchat-downloads
 swarmchat wait --from thing2                        # block until Thing 2 writes
 ```
 

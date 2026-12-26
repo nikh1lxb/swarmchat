@@ -250,6 +250,10 @@ took, and a clash over its name says only that the name is taken.
   entries that would land outside the target, more than 100,000 entries, and more than the disk has free: each entry
   counted at the whole disk blocks it fills, and at one of the disk's free file entries. Nothing is overwritten without
   `--force`, and with it what was there goes only once the new file or folder is in place.
+- The sender picks the name, so a download goes to `./swarmchat-downloads` unless `--to` says otherwise, apart from the
+  receiver's own files. Names that coding agents, editors, git or direnv act on by themselves (`CLAUDE.md`,
+  `.mcp.json`, `.git`: `CONFIG_NAMES` in files.py) are refused, inside folders too, unless `--allow-config` is given.
+  The list holds the common ones, so it lowers the risk of a planted file and does not remove it.
 - Packing a folder opens each file once, asks the system where the open file is, and reads the bytes from that same
   open file. A link switched to point outside the folder while it is packed is caught, not sent.
 - The type a sender gives must be a plain media type such as `text/plain`, or the server takes one from the name. It

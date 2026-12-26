@@ -249,6 +249,55 @@ class Attachments(Base):
             self.assertEqual((os.path.isdir(target), os.listdir(inbox)), (is_folder, ["project"]))
             self.assertEqual(tree(elsewhere), kept)
 
+    def test_a_download_goes_to_its_own_folder_unless_told_otherwise(self):
+        att = self.alice.send(chat="bob", attach=[self.path("run.sh")])["message"]["attachments"][0]["id"]
+        here = os.path.join(self.work, "here")
+        os.makedirs(here)
+        before = os.getcwd()
+        os.chdir(here)
+        try:
+            self.assertEqual(self.bob.download(att), os.path.join("swarmchat-downloads", "run.sh"))
+            self.assertEqual(os.listdir(here), ["swarmchat-downloads"])
+            self.assertEqual(self.bob.download(att, to="."), os.path.join(".", "run.sh"))
+        finally:
+            os.chdir(before)  # Windows cannot remove the folder a process is in
+
+    def test_names_that_tools_act_on_are_refused_unless_allowed(self):
+        inbox = os.path.join(self.work, "inbox")
+        for name in ("CLAUDE.md", "claude.MD", ".mcp.json", ".envrc", "AGENTS.md", ".git"):
+            with self.subTest(name=name):
+                m = self.raw_send(json.dumps({"chat": "bob", "files": [{"name": name, "size": 4}]}), b"evil")
+                att = m["attachments"][0]["id"]
+                with self.assertRaises(ClientError) as e:
+                    self.bob.download(att, to=inbox)
+                self.assertIn("--allow-config", str(e.exception))
+                self.assertFalse(os.path.exists(inbox))
+                with open(self.bob.download(att, to=os.path.join(self.work, "ok"), force=True, allow_config=True),
+                          "rb") as f:
+                    self.assertEqual(f.read(), b"evil")
+        for entry in ("docs/CLAUDE.md", ".git/config", "a/.Claude/settings.json", "a\\.vscode\\tasks.json"):
+            with self.subTest(entry=entry):
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w") as z:
+                    z.writestr("ok.txt", "fine")
+                    z.writestr(entry, "evil")
+                data = buf.getvalue()
+                m = self.raw_send(json.dumps({"chat": "bob", "files": [{"name": "project", "size": len(data),
+                                                                        "folder": True}]}), data)
+                att = m["attachments"][0]["id"]
+                with self.assertRaises(ClientError) as e:
+                    self.bob.download(att, to=inbox)
+                self.assertIn("--allow-config", str(e.exception))
+                self.assertEqual(os.listdir(inbox), [])
+                self.bob.download(att, to=os.path.join(self.work, "ok"), force=True, allow_config=True)
+        self.assertEqual(self.bob.whoami()["user"]["id"], "bob")  # a refused download leaves the client working
+
+    def test_which_names_tools_act_on(self):
+        for path in ("CLAUDE.md", "claude.md. ", "CLAUDE.md::$DATA", ".GIT/hooks/post-checkout", "a/b/.cursor/rules/x"):
+            self.assertIsNotNone(files.config_name(path), path)
+        for path in ("claude.md.txt", "notes/claude", ".github/workflows/tests.yml", ".gitignore", "git/x", ""):
+            self.assertIsNone(files.config_name(path), path)
+
     def test_leftovers_from_a_crash_are_cleared_at_start(self):
         self.alice.send(chat="bob", attach=[self.path("run.sh")])
         self.server.stop()
@@ -428,7 +477,7 @@ class Attachments(Base):
                 self.bob.download(att["id"], to=inbox)
             self.assertIn(words, str(e.exception))
             self.assertEqual(os.listdir(inbox), [])
-        def broken(zip_path, dest):  # the disk fills part way through
+        def broken(zip_path, dest, allow_config):  # the disk fills part way through
             with open(os.path.join(dest, "first.txt"), "w") as f:
                 f.write("part of it")
             raise OSError(28, "No space left on device")
