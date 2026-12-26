@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import DATA_DIR, ENV, NAME, __version__
 from .client import Client, ClientError, read_saved_token, save_login
+from .files import DOWNLOADS
 
 EXIT = {0: 5, 400: 1, 401: 3, 403: 3, 404: 2, 413: 1}
 # What makes a terminal do something rather than show something: control characters (escape sequences, carriage
@@ -207,7 +208,7 @@ def cmd_send(a, cl):
 
 
 def cmd_download(a, cl):
-    path = cl.download(a.attachment, to=a.to, force=a.force)
+    path = cl.download(a.attachment, to=a.to, force=a.force, allow_config=a.allow_config)
     emit(a, [{"id": a.attachment, "path": path}], lambda _: say(f"Saved {path}"))
 
 
@@ -509,8 +510,10 @@ def parser() -> argparse.ArgumentParser:
 
     c = command("download", cmd_download, "save an attachment (a folder is unpacked)")
     c.add_argument("attachment", help="the attachment id shown under its message")
-    c.add_argument("--to", default=".", metavar="FOLDER", help="where to save it (default: here)")
+    c.add_argument("--to", default=DOWNLOADS, metavar="FOLDER", help=f"where to save it (default: ./{DOWNLOADS})")
     c.add_argument("--force", action="store_true", help="replace a file or folder of the same name")
+    c.add_argument("--allow-config", action="store_true",
+                   help="save names that agents or tools act on by themselves, such as CLAUDE.md or .git")
 
     c = command("edit", cmd_edit, "replace the text of a message you sent")
     c.add_argument("message")

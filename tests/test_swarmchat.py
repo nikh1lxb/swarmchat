@@ -469,6 +469,14 @@ class MorePaths(Base):
         self.assertEqual(self.bob.read(id=dm["id"])["messages"][0]["text"], "dm")
         self.assertEqual(len(self.bob.notifications(all=True)["chats"]), 1)
 
+    def test_a_status_is_no_longer_than_a_message(self):
+        most = self.server.store.settings["max_text"]
+        self.bob.settings_status(text="x" * most)
+        with self.assertRaises(ClientError) as e:
+            self.bob.settings_status(text="y" * (most + 1))
+        self.assertEqual(e.exception.status, 400)
+        self.assertEqual(self.bob.settings_show()["user"]["status"], "x" * most)
+
     def test_bad_requests_are_refused_clearly(self):
         m = self.alice.send(chat="bob", text="hi")["message"]
         other = self.alice.send(chat="carol", text="hi")["message"]
@@ -581,6 +589,9 @@ class PublicChannels(Base):
         self.refused(lambda: self.bob.channel_join(chat="board"), 404, "There is no channel board")
         self.carol.send(chat="#board", text="still here")  # members stay
         self.alice.channel_create(name="plans")
+        self.refused(lambda: self.alice.channel_visibility(chat="#plans", visibility="public"), 403,
+                     "Only an administrator may make a private channel public.")  # on an open server too
+        self.server.admin.policy_set(rules={"allow": {"make_public": ["manager"]}})
         self.alice.channel_visibility(chat="#plans", visibility="public")
         self.restart()  # visibility is kept
         self.assertEqual(self.listed(self.bob), [("plans", 1, False)])

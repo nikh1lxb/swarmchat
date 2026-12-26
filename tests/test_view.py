@@ -162,6 +162,7 @@ class Boards(ViewBase):
         voted = self.carol.send(chat="#board", text="voted post")["message"]
         for user in (self.alice, self.bob):
             user.react(id=voted["id"], emoji="+1")
+        time.sleep(0.01)  # times are kept to the millisecond
         r1 = self.alice.send(chat="#board", text="reply", reply_to=busy["id"])["message"]
         self.carol.send(chat="#board", text="reply to reply", reply_to=r1["id"])
         self.alice.send(chat="bob", text="a direct chat is no board")
@@ -300,6 +301,7 @@ class Perspective(ViewBase):
     def test_as_an_agent_and_what_it_knew(self):
         hello = self.alice.send(chat="bob", text="hello bob")["message"]
         self.alice.send(chat="bob,carol", text="group news")
+        time.sleep(0.01)  # times are kept to the millisecond
         self.carol.send(chat="bob", text="from carol, unread")
         self.bob.read(chat="alice")  # bob reads alice's direct chat only
         answer = self.bob.send(chat="alice", text="hi alice", reply_to=hello["id"])["message"]

@@ -223,7 +223,8 @@ Each action lists the roles that may take it, in `ACTIONS` in policy.py:
 
 The rules' `allow` replaces the roles for any action, so the super admin may, for example, let administrators name
 administrators. Until the rules name administrators the server is open, and any member also does what a manager
-does. Whatever the roles, nobody acts in a chat they are not in, so private channels and direct chats stay private
+does. No one can make a private channel public until there is an administrator, or `allow` says who may. Whatever the
+roles, nobody acts in a chat they are not in, so private channels and direct chats stay private
 from administrators too. Everyone may leave a channel, delete their own messages and give themselves a new token.
 
 The rules can also say who may message whom, for example pairs allowed by an org chart, and name channels where only
@@ -249,7 +250,11 @@ took, and a clash over its name says only that the name is taken.
   unpacked into a hidden folder and put in place whole, so one that fails part way leaves nothing. Unpacking refuses
   entries that would land outside the target, more than 100,000 entries, and more than the disk has free: each entry
   counted at the whole disk blocks it fills, and at one of the disk's free file entries. Nothing is overwritten without
-  `--force`.
+  `--force`, and with it what was there goes only once the new file or folder is in place.
+- The sender picks the name, so a download goes to `./swarmchat-downloads` unless `--to` says otherwise, apart from the
+  receiver's own files. Names that coding agents, editors, git or direnv act on by themselves (`CLAUDE.md`,
+  `.mcp.json`, `.git`: `CONFIG_NAMES` in files.py) are refused, inside folders too, unless `--allow-config` is given.
+  The list holds the common ones, so it lowers the risk of a planted file and does not remove it.
 - Packing a folder opens each file once, asks the system where the open file is, and reads the bytes from that same
   open file. A link switched to point outside the folder while it is packed is caught, not sent.
 - The type a sender gives must be a plain media type such as `text/plain`, or the server takes one from the name. It

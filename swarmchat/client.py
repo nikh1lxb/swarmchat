@@ -11,6 +11,7 @@ on the caller's side: --where filters, and waits longer than the server holds on
 from __future__ import annotations
 
 import ast
+import contextlib
 import http.client
 import json
 import math
@@ -28,7 +29,7 @@ import urllib.parse
 import zipfile
 
 from . import CONFIG_DIR, ENV
-from .files import CHUNK, SPARE, pack, safe_name, unpack
+from .files import CHUNK, DOWNLOADS, SPARE, config_name, pack, safe_name, unpack
 
 HOLD = 280  # seconds per wait request. The server holds at most 300.
 MAX_REPLY = 1 << 30  # the largest JSON reply taken from a server, in bytes
@@ -164,6 +165,28 @@ def sorter(expr: str | None):
             raise ClientError(400, f"--sort cannot order these values: {e}") from None
 
     return order
+
+
+def put_in_place(new: str, target: str):
+    """Moves a finished download to target. A file or folder already there goes only once the new one is in place, and
+    is put back if that fails."""
+    if not os.path.isdir(target) and not (os.path.isdir(new) and os.path.lexists(target)):
+        return os.replace(new, target)  # nothing there, or a file for a file, which one step replaces
+    # Not named .part or .unpack: those are cleared as leftovers, and this holds the only copy of what was there.
+    aside = tempfile.mkdtemp(dir=os.path.dirname(target) or ".", prefix=".swarmchat-", suffix=".old")
+    old = os.path.join(aside, os.path.basename(target))
+    try:
+        os.replace(target, old)
+        try:
+            os.replace(new, target)
+        except BaseException:
+            os.replace(old, target)
+            raise
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.rmdir(aside)  # fails, and so keeps the old copy, if that could not be put back
+        raise
+    shutil.rmtree(aside)
 
 
 class Client:
@@ -326,9 +349,10 @@ class Client:
         response, data = self._exchange("health", None, {}, 30, retry_safe=True, method="GET")
         return json.loads(data or b"{}").get("limits", {}) if response.status == 200 else {}
 
-    def download(self, attachment_id: str, to: str = ".", force: bool = False) -> str:
+    def download(self, attachment_id: str, to: str = DOWNLOADS, force: bool = False, allow_config: bool = False) -> str:
         """Saves an attachment into the folder `to` under its own name, and returns that path. A folder attachment is
-        unpacked into a folder of that name. Never replaces an existing file or folder unless force is set."""
+        unpacked into a folder of that name. Never replaces an existing file or folder unless force is set, and
+        refuses names that agents or tools act on by themselves (files.CONFIG_NAMES) unless allow_config is."""
         acked = bool(self.ack)
         body = json.dumps({"id": attachment_id, **({"ack": self.ack} if acked else {})}).encode()
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.token}"}
@@ -342,7 +366,11 @@ class Client:
             self.ack = {}
         try:
             info = json.loads(response.getheader("X-Attachment") or "{}")
-            target = os.path.join(to, safe_name(info.get("name")))
+            name = safe_name(info.get("name"))
+            if not allow_config and config_name(name):
+                raise ClientError(400, f"Not saved: {name} is a name that agents or tools may act on by themselves. "
+                                       "If you trust its sender, add --allow-config.")
+            target = os.path.join(to, name)
             if os.path.lexists(target) and not force:
                 raise ClientError(400, f"{target} already exists. Use --force to replace it.")
             os.makedirs(to, exist_ok=True)
@@ -353,9 +381,9 @@ class Client:
             if size > free - SPARE:
                 raise ClientError(507, f"{info.get('name')} is {size:,} bytes, and this disk has {free:,} free.")
             stale = time.time() - 300  # a live download writes at least every minute, so older ones were killed
-            for name in os.listdir(to):
-                leftover = os.path.join(to, name)
-                if name.startswith(".swarmchat-") and name.endswith((".part", ".unpack")) and \
+            for entry in os.listdir(to):
+                leftover = os.path.join(to, entry)
+                if entry.startswith(".swarmchat-") and entry.endswith((".part", ".unpack")) and \
                         os.path.getmtime(leftover) < stale:
                     shutil.rmtree(leftover) if os.path.isdir(leftover) else os.unlink(leftover)
             fd, tmp = tempfile.mkstemp(dir=to, prefix=".swarmchat-", suffix=".part")
@@ -368,21 +396,19 @@ class Client:
                             raise ClientError(0, "The download ended before all its bytes arrived.")
                         f.write(chunk)
                         left -= len(chunk)
-                if os.path.lexists(target):  # force
-                    shutil.rmtree(target) if os.path.isdir(target) and not os.path.islink(target) else os.unlink(target)
                 if info.get("folder"):
                     # Unpacked out of sight, then put in place whole: a folder that fails part way leaves nothing.
                     staging = tempfile.mkdtemp(dir=to, prefix=".swarmchat-", suffix=".unpack")
                     try:
-                        unpack(tmp, staging)
-                        os.replace(staging, target)
+                        unpack(tmp, staging, allow_config)
+                        put_in_place(staging, target)
                     except (ValueError, OSError, zipfile.BadZipFile, NotImplementedError, RuntimeError) as e:
                         raise ClientError(400, f"Not unpacked: {e}") from None
                     finally:
                         if os.path.exists(staging):
                             shutil.rmtree(staging)
                 else:
-                    os.replace(tmp, target)
+                    put_in_place(tmp, target)
             finally:
                 if os.path.exists(tmp):
                     os.unlink(tmp)

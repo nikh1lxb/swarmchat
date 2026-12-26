@@ -16,7 +16,7 @@ from unittest.mock import patch
 from test_swarmchat import Base, Server
 from swarmchat import api, config
 from swarmchat.client import ClientError
-from swarmchat.server import Handler, make_server
+from swarmchat.server import Handler, in_the_clear, make_server
 
 
 class TransportSafety(Base):
@@ -34,6 +34,28 @@ class TransportSafety(Base):
                     self.assertEqual(response.status, 400)
                     self.assertEqual(response.getheader("Connection"), "close")
                     response.read()
+
+    def test_the_body_of_a_get_is_never_taken_for_the_next_request(self):
+        inner = b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        for path in ("/v1/health", "/view", "/", "/nothing"):
+            for framing, body in ((f"Content-Length: {len(inner)}\r\n", inner),
+                                  ("Transfer-Encoding: chunked\r\n", b"%x\r\n%s\r\n0\r\n\r\n" % (len(inner), inner))):
+                with self.subTest(path=path, framing=framing):
+                    with socket.create_connection(self.server.httpd.server_address, timeout=5) as sock:
+                        sock.sendall(f"GET {path} HTTP/1.1\r\nHost: localhost\r\n{framing}\r\n".encode() + body)
+                        sock.shutdown(socket.SHUT_WR)
+                        with sock.makefile("rb") as f:
+                            answer = f.read()
+                    self.assertTrue(answer.startswith(b"HTTP/1.1 400 "), answer[:80])
+                    self.assertEqual(answer.count(b"HTTP/1.1 "), 1)
+                    self.assertIn(b"Connection: close\r\n", answer)
+        conn = http.client.HTTPConnection(*self.server.httpd.server_address[:2], timeout=5)
+        for _ in range(2):  # an empty body is none, and the connection stays open
+            conn.request("GET", "/v1/health", headers={"Content-Length": "0"})
+            response = conn.getresponse()
+            self.assertEqual((response.status, response.getheader("Connection")), (200, None))
+            response.read()
+        conn.close()
 
     def test_nonfinite_time_settings_and_client_waits_are_rejected(self):
         for value in (math.nan, math.inf, -math.inf):
@@ -122,6 +144,15 @@ class TransportSafety(Base):
             self.assertEqual(caught.exception.status, 413)
         self.assertEqual(self.alice.whoami()["user"]["id"], "alice")
 
+
+
+class Startup(unittest.TestCase):
+    def test_a_server_others_can_reach_without_tls_is_told_apart(self):
+        for host in ("0.0.0.0", "::", "", "192.168.1.5", "chat.example.com"):
+            self.assertTrue(in_the_clear({"host": host, "tls_cert": None}), host)
+            self.assertFalse(in_the_clear({"host": host, "tls_cert": "cert.pem"}), host)
+        for host in ("127.0.0.1", "127.0.0.2", "::1", "localhost"):
+            self.assertFalse(in_the_clear({"host": host, "tls_cert": None}), host)
 
 
 class RequestLimits(unittest.TestCase):
