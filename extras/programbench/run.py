@@ -396,6 +396,16 @@ def start_chat(work, ids, channels):
     return process, url, tokens
 
 
+def notice_text(title, message):
+    """A chat message as the agent is shown it. Each line its sender wrote starts with "> ", so none of them can pass
+    for another message's heading or for a notice from this script."""
+    text = message.get('text') or ''
+    cut = '\n[cut here: `swarmchat read` shows all of it]' if len(text) > 2000 else ''
+    quoted = '\n'.join('> '+line for line in text[:2000].splitlines())
+    files = f'\n[{len(message["attachments"])} attachment(s)]' if message.get('attachments') else ''
+    return f'[swarmchat] {" ".join(title.split())}, from {message["from"]} ({message["id"]}):\n{quoted}{cut}{files}'
+
+
 def notify(client, notices, stop):
     """Each new chat message for the agent becomes a file in its notices folder, which the guest hands to the agent.
     Peeking marks nothing read, so `swarmchat read` still shows it."""
@@ -409,13 +419,9 @@ def notify(client, notices, stop):
         after.update(reply.get('positions') or {})
         for m in reply.get('messages', []):
             title = (reply.get('chats') or {}).get(m['chat'], {}).get('title') or m['chat']
-            text = m.get('text') or ''
-            if len(text) > 2000:
-                text = text[:2000]+' [cut here: `swarmchat read` shows all of it]'
-            files = f' [{len(m["attachments"])} attachment(s)]' if m.get('attachments') else ''
             name = f'{time.time_ns()}-{m["id"].replace(":", "-")}.json'
-            temp = notices/(name+'.tmp')
-            temp.write_text(json.dumps({'text': f'[swarmchat] {title}, from {m["from"]} ({m["id"]}):\n{text}{files}'}))
+            temp = notices.parent/(name+'.tmp')  # not in notices, where the agent could swap it for a link
+            temp.write_text(json.dumps({'text': notice_text(title, m)}))
             os.chmod(temp, 0o666)
             temp.replace(notices/name)
 
@@ -427,17 +433,20 @@ def git(*args, timeout=600):
                           timeout=timeout)
 
 
-def export_branch(repo, branch, destination):
-    """A team's submission: a fresh checkout of its branch, packed like the official copy of /workspace."""
+def export_branch(docker, image, shared, branch, destination):
+    """A team's submission: a fresh checkout of its branch, packed like the official copy of /workspace. Made in a
+    container, because the agents can write to the repository's own settings, and git may run commands from those."""
     destination.parent.mkdir(parents=True, exist_ok=True)
-    checkout = Path(tempfile.mkdtemp(prefix='pb-export-'))
+    holder = docker('create', '--network', 'none', '--user', 'agent', '-v', f'{shared}:/shared:ro', image, 'sh', '-c',
+                    'git clone -q --branch "$1" "$2" /tmp/w && tar -czf /tmp/_submission.tar.gz -C /tmp/w .',
+                    'sh', branch, SHARED).stdout.strip()
     try:
-        git('clone', '-q', '--branch', branch, str(repo), str(checkout/'w'))
+        docker('start', '-a', holder)
         temp = destination.with_name(destination.name+'.tmp')
-        subprocess.run(['tar', '-czf', str(temp), '-C', str(checkout/'w'), '.'], check=True, timeout=600)
+        docker('cp', f'{holder}:/tmp/_submission.tar.gz', temp)
         temp.replace(destination)
     finally:
-        shutil.rmtree(checkout, ignore_errors=True)
+        docker('rm', '-f', holder, check=False)
 
 
 def copy_workspace(docker, container, destination):
@@ -515,9 +524,12 @@ def run_task(config, instance, out, docker):
     if docker('image', 'inspect', image, check=False).returncode:
         log(instance, f'pulling {image}')
         docker('pull', image, timeout=3600)
-    work.mkdir(parents=True)
-    sockets = Path(tempfile.mkdtemp(prefix='pb-'))  # short paths: a Unix socket path has at most 107 bytes
-    os.chmod(sockets, 0o755)
+    (out/'work').mkdir(parents=True, exist_ok=True)
+    os.chmod(out/'work', 0o700)  # the folders in it are open to the containers' user, and hold the chat's tokens
+    work.mkdir()
+    # Short paths: a Unix socket path has at most 107 bytes. mkdtemp lets only you in, so no one else on this machine
+    # reaches the sockets and spends your API key. Docker mounts the folders inside it all the same.
+    sockets = Path(tempfile.mkdtemp(prefix='pb-'))
     stop, agents, servers, containers, chat_process = threading.Event(), [], [], [], None
     started, status = time.time(), 'Interrupted'
     try:
@@ -628,7 +640,7 @@ def run_task(config, instance, out, docker):
 
         def submit(destination):
             if team:
-                export_branch(work/'shared'/'repo.git', branch, destination)
+                export_branch(docker, image, work/'shared', branch, destination)
             else:
                 copy_workspace(docker, agents[0]['container'], destination)
 
