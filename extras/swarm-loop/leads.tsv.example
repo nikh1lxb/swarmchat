@@ -1,0 +1,3 @@
+# lead<TAB>Claude session id (agent_session.value from `herdr pane list`)
+alice	00000000-0000-0000-0000-000000000000
+bob	00000000-0000-0000-0000-000000000001
